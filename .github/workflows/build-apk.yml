@@ -29,13 +29,37 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract project
+      - name: Extract project and enable screenshot capability
         run: |
           mkdir extracted
           unzip -q QorsanAutoAssistant_source_fixed_v2.zip -d extracted
-          SETTINGS=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1)
+          SETTINGS=$(find extracted \( -name settings.gradle -o -name settings.gradle.kts \) -type f | head -n 1)
+          test -n "$SETTINGS"
           PROJECT_DIR=$(dirname "$SETTINGS")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          CONFIG=$(find "$PROJECT_DIR" -name accessibility_service_config.xml -type f | head -n 1)
+          test -n "$CONFIG"
+          python3 - "$CONFIG" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          p = Path(sys.argv[1])
+          source = p.read_text(encoding="utf-8")
+          if "android:canTakeScreenshot" not in source:
+              source, count = re.subn(
+                  r"<accessibility-service\b",
+                  '<accessibility-service android:canTakeScreenshot="true"',
+                  source,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Could not patch the accessibility service XML")
+          if not re.search(r'android:canTakeScreenshot\s*=\s*"true"', source):
+              raise SystemExit("Screenshot capability is not enabled")
+          p.write_text(source, encoding="utf-8")
+          print("Verified: android:canTakeScreenshot=true")
+          PY
 
       - name: Fix project settings
         run: |
@@ -46,12 +70,11 @@ jobs:
 
           p = Path("app/build.gradle")
           s = p.read_text()
-
           s = re.sub(
               r"implementation\s+['\"][^'\"]*tesseract4android[^'\"]*['\"]",
               "implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'",
               s,
-              flags=re.IGNORECASE
+              flags=re.IGNORECASE,
           )
 
           if "compileOptions" not in s:
@@ -66,9 +89,8 @@ jobs:
                   jvmTarget = '17'
               }
           """,
-                  1
+                  1,
               )
-
           p.write_text(s)
 
           settings = Path("settings.gradle")
@@ -78,10 +100,9 @@ jobs:
                   r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)",
                   r'\1\n        maven { url = uri("https://jitpack.io") }',
                   s,
-                  count=1
+                  count=1,
               )
               settings.write_text(s)
-
           print("Project settings updated.")
           PY
 
@@ -89,6 +110,21 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           gradle assembleDebug --stacktrace
+          APK=$(find "$PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)
+          test -n "$APK"
+          AAPT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$AAPT" ]; then
+            "$AAPT" dump xmltree "$APK" res/xml/accessibility_service_config.xml | grep -F 'canTakeScreenshot'
+          else
+            python3 - "$APK" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              data = z.read("res/xml/accessibility_service_config.xml")
+          if b"canTakeScreenshot" not in data:
+              raise SystemExit("Compiled APK is missing canTakeScreenshot")
+          print("Compiled APK contains canTakeScreenshot.")
+          PY
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
