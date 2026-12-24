@@ -45,32 +45,35 @@ jobs:
           s = p.read_text(encoding='utf-8')
           if 'android:canTakeScreenshot' not in s:
               s, n = re.subn(r'<accessibility-service\b', '<accessibility-service android:canTakeScreenshot="true"', s, count=1)
-              if n != 1: raise SystemExit('Could not enable screenshot capability')
+              if n != 1:
+                  raise SystemExit('Could not enable screenshot capability')
           if not re.search(r'android:canTakeScreenshot\s*=\s*"true"', s):
               raise SystemExit('Screenshot capability is not enabled')
           p.write_text(s, encoding='utf-8')
           print('Verified screenshot capability')
           PY
 
-      - name: Fix project settings
+      - name: Prepare project settings
         run: |
           cd "$PROJECT_DIR"
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path('app/build.gradle')
-          s = p.read_text()
-          s = re.sub(r"implementation\s+['\\"][^'\\"]*tesseract4android[^'\\"]*['\\"]", "implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'", s, flags=re.I)
+          if not p.exists():
+              raise SystemExit('app/build.gradle was not found')
+          s = p.read_text(encoding='utf-8')
+          if 'tesseract4android' not in s:
+              marker = 'dependencies {'
+              if marker not in s:
+                  raise SystemExit('dependencies block was not found')
+              s = s.replace(marker, marker + "\n    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'", 1)
           if 'compileOptions' not in s:
-              s = s.replace('android {', "android {\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }\n    kotlinOptions { jvmTarget = '17' }\n", 1)
-          p.write_text(s)
-          settings = Path('settings.gradle')
-          if settings.exists():
-              t = settings.read_text()
-              if 'jitpack.io' not in t:
-                  t = re.sub(r'(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)', r'\1\n        maven { url = uri("https://jitpack.io") }', t, count=1)
-                  settings.write_text(t)
-          print('Project settings updated')
+              marker = 'android {'
+              if marker not in s:
+                  raise SystemExit('android block was not found')
+              s = s.replace(marker, marker + "\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }\n    kotlinOptions { jvmTarget = '17' }", 1)
+          p.write_text(s, encoding='utf-8')
+          print('Project settings prepared')
           PY
 
       - name: Build APK
