@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">مساعد قرصان المعرفة</string>
+    <string name="accessibility_desc">قراءة سؤال اللعبة وإدخال الإجابة عند التطابق الموثوق.</string>
+</resources>
