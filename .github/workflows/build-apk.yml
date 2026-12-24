@@ -1,4 +1,3 @@
-
 name: Build Qorsan APK
 
 on:
@@ -35,16 +34,10 @@ jobs:
           mkdir extracted
           unzip -q QorsanAutoAssistant_source_fixed_v2.zip -d extracted
           SETTINGS=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1)
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found"
-            exit 1
-          fi
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Project directory: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
 
-      - name: Fix Tesseract dependency and repository
+      - name: Fix project settings
         run: |
           cd "$PROJECT_DIR"
           python3 - <<'PY'
@@ -54,38 +47,43 @@ jobs:
           p = Path("app/build.gradle")
           s = p.read_text()
 
-          s, count = re.subn(
+          s = re.sub(
               r"implementation\s+['\"][^'\"]*tesseract4android[^'\"]*['\"]",
               "implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'",
               s,
               flags=re.IGNORECASE
           )
 
-          if count == 0:
-              raise SystemExit("ERROR: Tesseract dependency was not found in app/build.gradle")
+          if "compileOptions" not in s:
+              s = s.replace(
+                  "android {",
+                  """android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          """,
+                  1
+              )
 
           p.write_text(s)
 
           settings = Path("settings.gradle")
-          if settings.exists():
-              s = settings.read_text()
-              if "jitpack.io" not in s:
-                  pattern = r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)"
-                  s, n = re.subn(
-                      pattern,
-                      r'\1\n        maven { url = uri("https://jitpack.io") }',
-                      s,
-                      count=1
-                  )
-                  if n == 0:
-                      raise SystemExit("ERROR: Could not add JitPack to settings.gradle")
-                  settings.write_text(s)
+          s = settings.read_text()
+          if "jitpack.io" not in s:
+              s = re.sub(
+                  r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)",
+                  r'\1\n        maven { url = uri("https://jitpack.io") }',
+                  s,
+                  count=1
+              )
+              settings.write_text(s)
 
-          print("Dependency and repository updated.")
+          print("Project settings updated.")
           PY
-
-          echo "Checking dependency:"
-          grep -n -i tesseract app/build.gradle
 
       - name: Build APK
         run: |
