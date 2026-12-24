@@ -110,7 +110,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           gradle assembleDebug --stacktrace
-          APK=$(find "$PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)
+          APK=$(find . -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)
           test -n "$APK"
           AAPT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$AAPT" ]; then
