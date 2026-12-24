@@ -1,3 +1,4 @@
+
 name: Build Qorsan APK
 
 on:
@@ -33,19 +34,58 @@ jobs:
         run: |
           mkdir extracted
           unzip -q QorsanAutoAssistant_source_fixed_v2.zip -d extracted
-
           SETTINGS=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1)
-
           if [ -z "$SETTINGS" ]; then
             echo "ERROR: settings.gradle not found"
             exit 1
           fi
-
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-
           echo "Project directory: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
+
+      - name: Fix Tesseract dependency and repository
+        run: |
+          cd "$PROJECT_DIR"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("app/build.gradle")
+          s = p.read_text()
+
+          s, count = re.subn(
+              r"implementation\s+['\"][^'\"]*tesseract4android[^'\"]*['\"]",
+              "implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'",
+              s,
+              flags=re.IGNORECASE
+          )
+
+          if count == 0:
+              raise SystemExit("ERROR: Tesseract dependency was not found in app/build.gradle")
+
+          p.write_text(s)
+
+          settings = Path("settings.gradle")
+          if settings.exists():
+              s = settings.read_text()
+              if "jitpack.io" not in s:
+                  pattern = r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)"
+                  s, n = re.subn(
+                      pattern,
+                      r'\1\n        maven { url = uri("https://jitpack.io") }',
+                      s,
+                      count=1
+                  )
+                  if n == 0:
+                      raise SystemExit("ERROR: Could not add JitPack to settings.gradle")
+                  settings.write_text(s)
+
+          print("Dependency and repository updated.")
+          PY
+
+          echo "Checking dependency:"
+          grep -n -i tesseract app/build.gradle
 
       - name: Build APK
         run: |
